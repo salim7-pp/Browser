@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: #0f172a; color: #e2e8f0; overflow: hidden;
+    font-family: "Noto Kufi Arabic", "Noto Sans Arabic", Roboto, sans-serif; font-size: 14px; }
+  .bar { height: 58px; display: flex; align-items: center; gap: 4px; padding: 0 6px; position: relative; }
+  .ib { width: 38px; height: 38px; border: none; border-radius: 10px; background: transparent; color: #cbd5e1;
+    font-size: 19px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .ib:active { background: #1e293b; }
+  .addr { flex: 1; min-width: 0; height: 40px; border-radius: 20px; border: 1px solid #334155; background: #1e293b;
+    color: #f1f5f9; padding: 0 14px; font-size: 14px; direction: ltr; text-align: left; outline: none; }
+  .addr:focus { border-color: #e11d48; }
+  .dlbtn { position: relative; width: 44px; height: 40px; border: none; border-radius: 12px; flex-shrink: 0;
+    background: linear-gradient(135deg, #e11d48, #7c3aed); color: #fff; font-size: 20px; }
+  .dlbtn.pulse { animation: pulse 1.2s ease-in-out 2; }
+  @keyframes pulse { 50% { transform: scale(1.15); } }
+  .badge { position: absolute; top: -5px; left: -5px; min-width: 20px; height: 20px; border-radius: 10px;
+    background: #facc15; color: #111; font-size: 11px; font-weight: 700; display: none;
+    align-items: center; justify-content: center; padding: 0 5px; border: 2px solid #0f172a; }
+  .badge.on { display: flex; }
+  .prog { position: absolute; bottom: 0; right: 0; height: 2px; background: #e11d48; width: 0; transition: width .2s, opacity .4s; }
+
+  .panel { position: absolute; top: 58px; bottom: 0; left: 0; right: 0; display: none; flex-direction: column;
+    border-top: 1px solid #1e293b; }
+  body.open .panel { display: flex; }
+  .tabs { display: flex; gap: 6px; padding: 8px 10px; }
+  .tab { flex: 1; padding: 9px; border-radius: 10px; border: none; background: #1e293b; color: #94a3b8; font-family: inherit; font-size: 13px; font-weight: 600; }
+  .tab.on { background: #e11d48; color: #fff; }
+  .list { flex: 1; overflow-y: auto; padding: 4px 10px 10px; }
+  .item { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 10px 12px; margin-bottom: 9px; }
+  .name { font-weight: 700; font-size: 13px; color: #f8fafc; word-break: break-word; line-height: 1.5; }
+  .url { font-size: 10.5px; color: #64748b; direction: ltr; text-align: left; word-break: break-all; margin-top: 2px;
+    max-height: 30px; overflow: hidden; }
+  .tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 20px; background: #334155; color: #cbd5e1; }
+  .tag.ok { background: #065f46; color: #a7f3d0; }
+  .tag.warn { background: #78350f; color: #fde68a; }
+  .tag.bad { background: #7f1d1d; color: #fecaca; }
+  .note { font-size: 11.5px; color: #fbbf24; margin-bottom: 7px; line-height: 1.6; }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .b { border: none; border-radius: 9px; padding: 8px 12px; font-family: inherit; font-size: 12.5px; font-weight: 700;
+    background: #e11d48; color: #fff; }
+  .b.sec { background: #475569; }
+  .b.ghost { background: #334155; color: #e2e8f0; }
+  .b:disabled { opacity: .45; }
+  .qual { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .qual .b { background: #7c3aed; }
+  .bar2 { height: 7px; background: #0f172a; border-radius: 5px; overflow: hidden; margin: 8px 0 4px; }
+  .bar2 i { display: block; height: 100%; background: linear-gradient(90deg, #e11d48, #7c3aed); width: 0; transition: width .3s; }
+  .empty { text-align: center; color: #94a3b8; padding: 34px 20px; line-height: 1.9; }
+  .empty .big { font-size: 44px; }
+  .foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid #1e293b; align-items: center; }
+  .sig { flex: 1; text-align: center; font-size: 10.5px; color: #64748b; direction: ltr; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <button class="ib" id="bBack" title="رجوع">→</button>
+    <button class="ib" id="bHome" title="الرئيسية">⌂</button>
+    <input class="addr" id="addr" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ابحث أو اكتب رابطاً">
+    <button class="ib" id="bReload" title="تحديث">⟳</button>
+    <button class="dlbtn" id="bDl" title="الفيديوهات">⬇<span class="badge" id="badge">0</span></button>
+    <div class="prog" id="prog"></div>
+  </div>
+
+  <div class="panel">
+    <div class="tabs">
+      <button class="tab on" data-t="media" id="tMedia">🎬 الفيديوهات</button>
+      <button class="tab" data-t="jobs" id="tJobs">📥 التنزيلات</button>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="foot">
+      <button class="b ghost" id="bScan">🔄 فحص</button>
+      <span class="sig">Salim Bouzenad — Développeur de programmes</span>
+      <button class="b ghost" id="bFolder">📂</button>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const media = new Map();   // url -> info
+  const jobs = new Map();    // id -> job
+  const hlsState = {};       // url -> {loading, variants, err}
+  let page = { url: '', title: '' };
+  let tab = 'media';
+  const isOpen = () => document.body.classList.contains('open');
+
+  // ───── شريط العنوان ─────
+  $('addr').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { App.go($('addr').value); $('addr').blur(); }
+  });
+  $('addr').addEventListener('focus', () => setTimeout(() => $('addr').select(), 50));
+  $('bBack').onclick = () => App.back();
+  $('bHome').onclick = () => App.home();
+  let loading = false;
+  $('bReload').onclick = () => loading ? App.stop() : App.reload();
+  $('bDl').onclick = () => toggle();
+  $('bScan').onclick = () => { App.scan(); App.toast('جارٍ الفحص...'); };
+  $('bFolder').onclick = () => App.openDownloads();
+  document.querySelectorAll('.tab').forEach((t) => t.onclick = () => { tab = t.dataset.t; render(); });
+
+  function toggle(force) {
+    const on = force === undefined ? !isOpen() : force;
+    document.body.classList.toggle('open', on);
+    App.expand(on);
+    if (on) { App.scan(); render(); }
+  }
+  function collapse() { document.body.classList.remove('open'); }
+
+  // ───── أحداث من التطبيق ─────
+  function strip(u) { return (u || '').split('#')[0]; }
+  function onPage(url, title, isLoading) {
+    if (isLoading) {
+      if (strip(url) !== strip(page.url)) { media.clear(); for (const k in hlsState) delete hlsState[k]; render(); }
+      page.url = url;
+      setLoading(true);
+    } else {
+      if (title) page.title = title;
+      setLoading(false);
+    }
+    if (document.activeElement !== $('addr')) $('addr').value = url.startsWith('about:') ? '' : url;
+  }
+  function onTitle(t) { if (t && !/^https?:/.test(t)) page.title = t; }
+  function setLoading(on) {
+    loading = on;
+    $('bReload').textContent = on ? '✕' : '⟳';
+  }
+  function onProgress(p) {
+    const el = $('prog');
+    el.style.opacity = p >= 100 ? 0 : 1;
+    el.style.width = p + '%';
+    if (p >= 100) setTimeout(() => { el.style.width = '0'; }, 400);
+  }
+
+  function addMedia(url, info) {
+    if (!url) return;
+    const old = media.get(url);
+    if (old) { Object.assign(old, info || {}); }
+    else {
+      media.set(url, Object.assign({ url, type: '', size: -1, title: page.title, t: Date.now() }, info || {}));
+      $('bDl').classList.remove('pulse'); void $('bDl').offsetWidth; $('bDl').classList.add('pulse');
+    }
+    render();
+  }
+  function onMedia(url) { addMedia(url, {}); }
+  function onMediaInfo(url, type, size) {
+    const m = media.get(url); if (!m) return;
+    m.type = type || m.type; if (size > 0) m.size = size;
+    if (/text\/html|image\//i.test(m.type)) media.delete(url);
+    render();
+  }
+  function onScan(json) {
+    let arr = [];
+    try { arr = JSON.parse(json); } catch (e) {}
+    arr.forEach((o) => {
+      const info = {};
+      if (o.w) info.w = o.w; if (o.h) info.h = o.h; if (o.dur) info.dur = o.dur;
+      if (o.blob) info.blob = true;
+      addMedia(o.url, info);
+    });
+  }
+
+  // ───── أدوات العرض ─────
+  function kind(m) {
+    const u = m.url.toLowerCase(), t = (m.type || '').toLowerCase();
+    if (m.blob || u.startsWith('blob:')) return 'blob';
+    if (u.includes('.m3u8') || t.includes('mpegurl')) return 'hls';
+    if (u.includes('.mpd') || t.includes('dash')) return 'dash';
+    return 'file';
+  }
+  function ext(m) {
+    const x = m.url.split(/[?#]/)[0].match(/\.([a-z0-9]{2,4})$/i);
+    if (x) return x[1].toLowerCase();
+    if ((m.type || '').includes('webm')) return 'webm';
+    return 'mp4';
+  }
+  function fmtSize(b) {
+    if (!b || b <= 0) return '';
+    const u = ['B', 'KB', 'MB', 'GB']; let i = 0;
+    while (b >= 1024 && i < 3) { b /= 1024; i++; }
+    return b.toFixed(i > 1 ? 1 : 0) + ' ' + u[i];
+  }
+  function fmtDur(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function clean(s) { return (s || 'video').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'video'; }
+  function fileName(m, i) {
+    let base = '';
+    try { base = decodeURIComponent(new URL(m.url).pathname.split('/').pop() || '').replace(/\.[a-z0-9]{2,4}$/i, ''); } catch (e) {}
+    if (!base || base.length < 3 || /^(index|master|playlist|video|manifest|chunklist.*)$/i.test(base) || /^[0-9a-f_-]{16,}$/i.test(base)) {
+      base = (m.title || page.title || 'video') + (i ? ' ' + (i + 1) : '');
+    }
+    return clean(base);
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  // ───── العرض ─────
+  function render() {
+    const n = media.size;
+    $('badge').textContent = n; $('badge').classList.toggle('on', n > 0);
+    $('tMedia').textContent = '🎬 الفيديوهات' + (n ? ' (' + n + ')' : '');
+    const active = [...jobs.values()].filter((j) => j.status === 'run').length;
+    $('tJobs').textContent = '📥 التنزيلات' + (active ? ' (' + active + ')' : '');
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.t === tab));
+    if (!isOpen()) return;
+    tab === 'media' ? renderMedia() : renderJobs();
+  }
+
+  function renderMedia() {
+    const list = $('list');
+    const order = { file: 0, hls: 1, dash: 2, blob: 3 };
+    const items = [...media.values()].sort((a, b) => order[kind(a)] - order[kind(b)] || (b.size || 0) - (a.size || 0));
+    if (!items.length) {
+      list.innerHTML = '<div class="empty"><div class="big">🎬</div><b>لم يُكتشف أي فيديو بعد</b><br>شغّل الفيديو في الصفحة لبضع ثوانٍ، ثم اضغط «فحص».</div>';
+      return;
+    }
+    list.innerHTML = '';
+    items.forEach((m, i) => {
+      const k = kind(m), name = fileName(m, i);
+      const el = document.createElement('div');
+      el.className = 'item';
+      const tags = [];
+      tags.push('<span class="tag">' + (k === 'hls' ? 'HLS' : k === 'dash' ? 'DASH' : k === 'blob' ? 'BLOB' : ext(m).toUpperCase()) + '</span>');
+      if (m.size > 0) tags.push('<span class="tag">' + fmtSize(m.size) + '</span>');
+      if (m.h) tags.push('<span class="tag ok">' + m.h + 'p</span>');
+      if (m.dur) tags.push('<span class="tag">' + fmtDur(m.dur) + '</span>');
+      let note = '', acts = '';
+      if (k === 'file') {
+        tags.push('<span class="tag ok">جاهز للتحميل</span>');
+        acts = '<button class="b" data-a="dl">⬇️ تحميل</button>';
+      } else if (k === 'hls') {
+        tags.push('<span class="tag ok">بث — يُجمَّع في ملف واحد</span>');
+        acts = '<button class="b" data-a="hls">⬇️ تحميل</button>';
+      } else if (k === 'dash') {
+        tags.push('<span class="tag warn">DASH</span>');
+        note = 'بث DASH غير مدعوم للتحميل المباشر — انسخ الرابط أو افتحه في VLC.';
+      } else {
+        tags.push('<span class="tag bad">محمي</span>');
+        note = 'هذا الفيديو يعمل بمصدر داخلي محمي (blob). جرّب تشغيله قليلاً ثم «فحص» — إن ظهر رابط HLS أو MP4 فحمّله من القائمة.';
+      }
+      if (k !== 'blob') acts += '<button class="b sec" data-a="copy">📋 نسخ</button><button class="b ghost" data-a="open">↗️ فتح بـ</button>';
+      let qual = '';
+      const hs = hlsState[m.url];
+      if (hs) {
+        if (hs.loading) qual = '<div class="note">جارٍ قراءة الجودات...</div>';
+        else if (hs.err) qual = '<div class="note">تعذّر قراءة البث: ' + esc(hs.err) + '</div>';
+        else if (hs.variants && hs.variants.length > 1) {
+          qual = '<div class="note">اختر الجودة:</div><div class="qual">' + hs.variants.map((v, j) =>
+            '<button class="b" data-q="' + j + '">' + esc(v.res ? v.res.split('x').pop() + 'p' : Math.round(v.bw / 1000) + 'k') + '</button>').join('') + '</div>';
+        }
+      }
+      el.innerHTML = '<div class="name"></div><div class="url"></div><div class="tags">' + tags.join('') + '</div>' +
+        (note ? '<div class="note">' + note + '</div>' : '') + '<div class="acts">' + acts + '</div>' + qual;
+      el.querySelector('.name').textContent = name + (k === 'file' ? '.' + ext(m) : '');
+      el.querySelector('.url').textContent = m.url.startsWith('blob:') ? 'blob:…' : m.url;
+      el.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
+        const a = b.dataset.a;
+        if (a === 'dl') App.download(m.url, name + '.' + ext(m));
+        else if (a === 'hls') { hlsState[m.url] = { loading: true }; render(); App.hlsInfo(m.url); }
+        else if (a === 'copy') App.copy(m.url);
+        else if (a === 'open') App.openWith(m.url);
+      });
+      el.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
+        const v = hlsState[m.url].variants[+b.dataset.q];
+        const label = v.res ? ' ' + v.res.split('x').pop() + 'p' : '';
+        startHls(v.url, name + label);
+      });
+      list.appendChild(el);
+    });
+  }
+
+  function onHlsInfo(url, variants, err) {
+    const m = media.get(url);
+    const name = m ? fileName(m, 0) : 'video';
+    if (!variants) { hlsState[url] = { err: err || 'خطأ' }; render(); return; }
+    if (variants.length <= 1) {
+      hlsState[url] = {};
+      startHls(variants.length ? variants[0].url : url, name);
+    } else {
+      variants.sort((a, b) => b.bw - a.bw);
+      hlsState[url] = { variants };
+    }
+    render();
+  }
+
+  function startHls(url, name) {
+    const id = App.hls(url, name);
+    jobs.set(id, { id, name, status: 'run', pct: 0, msg: 'بدأ...' });
+    App.toast('⬇️ بدأ تحميل البث');
+    tab = 'jobs'; render();
+  }
+  function onJob(id, name, status, pct, msg) {
+    jobs.set(id, Object.assign(jobs.get(id) || {}, { id, name, status, pct, msg }));
+    render();
+  }
+  function onDirect(name) {
+    const id = 'd' + Date.now();
+    jobs.set(id, { id, name, status: 'direct', pct: 0, msg: 'يتم التحميل عبر مدير التنزيلات — تابع الإشعارات' });
+    render();
+  }
+
+  function renderJobs() {
+    const list = $('list');
+    const items = [...jobs.values()].reverse();
+    if (!items.length) {
+      list.innerHTML = '<div class="empty"><div class="big">📥</div><b>لا توجد تنزيلات بعد</b><br>الملفات تُحفظ في مجلد Download/SalimBrowser</div>';
+      return;
+    }
+    list.innerHTML = '';
+    items.forEach((j) => {
+      const el = document.createElement('div');
+      el.className = 'item';
+      const st = { run: ['جارٍ التحميل', 'ok'], done: ['اكتمل ✅', 'ok'], error: ['فشل', 'bad'], cancel: ['أُلغي', 'warn'], direct: ['مدير التنزيلات', ''] }[j.status] || ['', ''];
+      el.innerHTML = '<div class="name"></div><div class="tags"><span class="tag ' + st[1] + '">' + st[0] + '</span>' +
+        (j.status === 'run' ? '<span class="tag">' + j.pct + '%</span>' : '') + '</div>' +
+        (j.status === 'run' ? '<div class="bar2"><i style="width:' + j.pct + '%"></i></div>' : '') +
+        '<div class="note" style="color:#94a3b8"></div>' +
+        (j.status === 'run' ? '<div class="acts"><button class="b ghost">✕ إلغاء</button></div>' : '');
+      el.querySelector('.name').textContent = j.name;
+      el.querySelector('.note').textContent = j.msg || '';
+      const c = el.querySelector('button'); if (c) c.onclick = () => App.cancel(j.id);
+      list.appendChild(el);
+    });
+  }
+
+  render();
+</script>
+</body>
+</html>
