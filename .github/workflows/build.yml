@@ -16,6 +16,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Stamp build number
+        run: |
+          N=${{ github.run_number }}
+          sed -i "s/versionCode [0-9]*/versionCode $N/" app/build.gradle
+          sed -i "s/versionName '[^']*'/versionName '1.$N'/" app/build.gradle
       - name: Build
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true

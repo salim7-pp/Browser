@@ -8,9 +8,10 @@
   html, body { height: 100%; background: #0f172a; color: #e2e8f0; overflow: hidden;
     font-family: "Noto Kufi Arabic", "Noto Sans Arabic", Roboto, sans-serif; font-size: 14px; }
   .bar { height: 58px; display: flex; align-items: center; gap: 4px; padding: 0 6px; position: relative; }
-  .ib { width: 38px; height: 38px; border: none; border-radius: 10px; background: transparent; color: #cbd5e1;
+  .ib { width: 34px; height: 38px; border: none; border-radius: 10px; background: transparent; color: #cbd5e1;
     font-size: 19px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .ib:active { background: #1e293b; }
+  .ib:disabled { opacity: .3; }
   .addr { flex: 1; min-width: 0; height: 40px; border-radius: 20px; border: 1px solid #334155; background: #1e293b;
     color: #f1f5f9; padding: 0 14px; font-size: 14px; direction: ltr; text-align: left; outline: none; }
   .addr:focus { border-color: #e11d48; }
@@ -51,6 +52,21 @@
   .qual .b { background: #7c3aed; }
   .bar2 { height: 7px; background: #0f172a; border-radius: 5px; overflow: hidden; margin: 8px 0 4px; }
   .bar2 i { display: block; height: 100%; background: linear-gradient(90deg, #e11d48, #7c3aed); width: 0; transition: width .3s; }
+  .update { display: none; align-items: center; gap: 8px; padding: 8px 12px; background: linear-gradient(135deg, #059669, #0d9488); color: #fff; font-size: 13px; }
+  .update.on { display: flex; }
+  .update #updateMsg { flex: 1; font-weight: 700; }
+  .update .b { background: #fff; color: #065f46; }
+  .update .ib { color: #fff; width: 30px; height: 30px; }
+  .set { padding: 12px; }
+  .srow { display: flex; align-items: center; justify-content: space-between; background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 13px 14px; margin-bottom: 10px; }
+  .srow .t { font-weight: 700; font-size: 13.5px; }
+  .srow .d { font-size: 11.5px; color: #94a3b8; margin-top: 3px; line-height: 1.5; }
+  .sw { position: relative; width: 50px; height: 28px; flex-shrink: 0; }
+  .sw input { display: none; }
+  .sw span { position: absolute; inset: 0; background: #475569; border-radius: 20px; transition: .2s; }
+  .sw span::before { content: ''; position: absolute; width: 22px; height: 22px; right: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .sw input:checked + span { background: #10b981; }
+  .sw input:checked + span::before { right: 25px; }
   .empty { text-align: center; color: #94a3b8; padding: 34px 20px; line-height: 1.9; }
   .empty .big { font-size: 44px; }
   .foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid #1e293b; align-items: center; }
@@ -59,7 +75,8 @@
 </head>
 <body>
   <div class="bar">
-    <button class="ib" id="bBack" title="رجوع">→</button>
+    <button class="ib" id="bBack" title="رجوع" disabled>→</button>
+    <button class="ib" id="bFwd" title="للأمام" disabled>←</button>
     <button class="ib" id="bHome" title="الرئيسية">⌂</button>
     <input class="addr" id="addr" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ابحث أو اكتب رابطاً">
     <button class="ib" id="bReload" title="تحديث">⟳</button>
@@ -67,10 +84,17 @@
     <div class="prog" id="prog"></div>
   </div>
 
+  <div class="update" id="update">
+    <span id="updateMsg">يتوفّر تحديث جديد</span>
+    <button class="b" id="bUpdate">تحديث الآن</button>
+    <button class="ib" id="bUpdateX" title="لاحقاً">✕</button>
+  </div>
+
   <div class="panel">
     <div class="tabs">
       <button class="tab on" data-t="media" id="tMedia">🎬 الفيديوهات</button>
       <button class="tab" data-t="jobs" id="tJobs">📥 التنزيلات</button>
+      <button class="tab" data-t="set" id="tSet">⚙️</button>
     </div>
     <div class="list" id="list"></div>
     <div class="foot">
@@ -87,6 +111,7 @@
   const hlsState = {};       // url -> {loading, variants, err}
   let page = { url: '', title: '' };
   let tab = 'media';
+  let adBlocked = 0, updateUrl = '';
   const isOpen = () => document.body.classList.contains('open');
 
   // ───── شريط العنوان ─────
@@ -95,6 +120,8 @@
   });
   $('addr').addEventListener('focus', () => setTimeout(() => $('addr').select(), 50));
   $('bBack').onclick = () => App.back();
+  $('bFwd').onclick = () => App.forward();
+  function onNav(b, f) { $('bBack').disabled = !b; $('bFwd').disabled = !f; }
   $('bHome').onclick = () => App.home();
   let loading = false;
   $('bReload').onclick = () => loading ? App.stop() : App.reload();
@@ -102,6 +129,21 @@
   $('bScan').onclick = () => { App.scan(); App.toast('جارٍ الفحص...'); };
   $('bFolder').onclick = () => App.openDownloads();
   document.querySelectorAll('.tab').forEach((t) => t.onclick = () => { tab = t.dataset.t; render(); });
+
+  // ───── التحديث ─────
+  $('bUpdate').onclick = () => { if (updateUrl) { App.installUpdate(updateUrl); $('update').classList.remove('on'); } };
+  $('bUpdateX').onclick = () => $('update').classList.remove('on');
+  function onUpdate(has, name, url, msg) {
+    if (has) {
+      updateUrl = url;
+      $('updateMsg').textContent = '🎉 يتوفّر تحديث: ' + name;
+      $('update').classList.add('on');
+    } else if (msg) {
+      App.toast(msg);
+    }
+    render();
+  }
+  function onAdBlocked(n) { adBlocked = n; if (isOpen() && tab === 'set') render(); }
 
   function toggle(force) {
     const on = force === undefined ? !isOpen() : force;
@@ -139,7 +181,11 @@
   function addMedia(url, info) {
     if (!url) return;
     const old = media.get(url);
-    if (old) { Object.assign(old, info || {}); }
+    if (old) {
+      let changed = false;
+      for (const k in (info || {})) if (old[k] !== info[k]) { old[k] = info[k]; changed = true; }
+      if (!changed) return;
+    }
     else {
       media.set(url, Object.assign({ url, type: '', size: -1, title: page.title, t: Date.now() }, info || {}));
       $('bDl').classList.remove('pulse'); void $('bDl').offsetWidth; $('bDl').classList.add('pulse');
@@ -205,7 +251,30 @@
     $('tJobs').textContent = '📥 التنزيلات' + (active ? ' (' + active + ')' : '');
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.t === tab));
     if (!isOpen()) return;
-    tab === 'media' ? renderMedia() : renderJobs();
+    if (tab === 'set') renderSettings();
+    else if (tab === 'jobs') renderJobs();
+    else renderMedia();
+  }
+
+  function renderSettings() {
+    let on = true, count = 0, ver = '';
+    try { on = App.adBlockOn(); count = App.adBlockCount(); ver = App.appVersion(); } catch (e) {}
+    adBlocked = count;
+    $('list').innerHTML =
+      '<div class="set">' +
+        '<div class="srow"><div><div class="t">🛡️ حجب الإعلانات</div>' +
+          '<div class="d">يحجب الإعلانات والمتتبّعات تلقائياً — حُجب ' + count + ' عنصراً في هذه الجلسة.</div></div>' +
+          '<label class="sw"><input type="checkbox" id="swAd"' + (on ? ' checked' : '') + '><span></span></label></div>' +
+        '<div class="srow"><div><div class="t">🔄 التحديثات</div>' +
+          '<div class="d">الإصدار الحالي: ' + (ver || '؟') + '</div></div>' +
+          '<button class="b" id="bCheck">فحص</button></div>' +
+        '<div class="srow"><div><div class="t">📂 مجلد التنزيلات</div>' +
+          '<div class="d">Download/SalimBrowser</div></div>' +
+          '<button class="b ghost" id="bOpenDl">فتح</button></div>' +
+      '</div>';
+    $('swAd').onchange = (e) => App.setAdBlock(e.target.checked);
+    $('bCheck').onclick = () => { App.toast('جارٍ فحص التحديثات...'); App.checkUpdate(true); };
+    $('bOpenDl').onclick = () => App.openDownloads();
   }
 
   function renderMedia() {
@@ -326,6 +395,8 @@
   }
 
   render();
+  // فحص دوري للصفحة كل 3 ثوانٍ
+  setInterval(() => { try { App.scan(); } catch (e) {} }, 3000);
 </script>
 </body>
 </html>

@@ -54,7 +54,10 @@ public class MainActivity extends Activity {
     static final String HOME = "https://www.google.com";
     static final String FOLDER = "SalimBrowser";
     static final Pattern MEDIA = Pattern.compile(
-            "(?i)^https?://\\S+?\\.(mp4|webm|mkv|mov|m4v|3gp|flv|avi|ogv|m3u8|mpd)([?#].*)?$");
+            "(?i)^https?://.*\\.(mp4|webm|mkv|mov|m4v|3gp|flv|avi|ogv|m3u8|mpd)([?#/&].*)?$");
+    /** ملفات ليست فيديو أو أجزاء بث لا فائدة منها */
+    static final Pattern SKIP = Pattern.compile(
+            "(?i)^[^?#]*\\.(ts|m4s|aac|m4a|mp3|jpg|jpeg|png|gif|webp|svg|ico|js|css|woff2?|ttf|json|html?)([?#].*)?$");
 
     WebView ui, web;
     FrameLayout root, fullHolder;
@@ -64,7 +67,11 @@ public class MainActivity extends Activity {
     ValueCallback<Uri[]> fileCb;
     volatile String pageUrl = "";
     volatile String userAgent = "";
-    String sniffJs = "";
+    String sniffJs = "", hookJs = "";
+    static String VERSION_NAME = "1.0";
+    static int VERSION_CODE = 1;
+    volatile boolean adBlock = true;
+    final Set<String> checked = Collections.synchronizedSet(new HashSet<String>());
     int barPx;
     boolean expanded;
     final Set<String> probed = Collections.synchronizedSet(new HashSet<String>());
@@ -86,6 +93,13 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(0xff0f172a);
         barPx = dp(60);
         sniffJs = readAsset("sniff.js");
+        hookJs = readAsset("hook.js");
+        adBlock = getSharedPreferences("salim", MODE_PRIVATE).getBoolean("adblock", true);
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            VERSION_NAME = pi.versionName;
+            VERSION_CODE = pi.versionCode;
+        } catch (Exception ignored) {}
 
         root = new FrameLayout(this);
         root.setFitsSystemWindows(true);
@@ -118,6 +132,8 @@ public class MainActivity extends Activity {
         userAgent = s.getUserAgentString();
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        // جسر محدود جداً للصفحات: يستطيع فقط الإبلاغ عن رابط فيديو
+        web.addJavascriptInterface(new Sniff(), "SalimSniff");
         web.setWebViewClient(new BrowserClient());
         web.setWebChromeClient(new ChromeClient());
         web.setDownloadListener((url, ua, cd, mime, len) ->
@@ -144,6 +160,9 @@ public class MainActivity extends Activity {
 
         String start = urlFromIntent(getIntent());
         web.loadUrl(start != null ? start : HOME);
+
+        // فحص التحديثات بصمت عند بدء التشغيل
+        web.postDelayed(() -> Updater.check(this, false), 4000);
     }
 
     @Override
@@ -299,8 +318,36 @@ public class MainActivity extends Activity {
 
     // ───────────────────────── اكتشاف الفيديو ─────────────────────────
 
-    void found(final String url) {
+    /** طلب بدون امتداد واضح: نتحقق من نوعه الحقيقي من الخادم */
+    void check(final String url) {
+        if (!checked.add(url)) return;
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = open(url, "GET");
+                c.setRequestProperty("Range", "bytes=0-0");
+                c.getResponseCode();
+                String t = c.getContentType();
+                t = t == null ? "" : t.toLowerCase();
+                boolean video = t.startsWith("video/") && !t.contains("mp2t") && !t.contains("iso.segment");
+                boolean stream = t.contains("mpegurl") || t.contains("dash+xml");
+                if (video || stream) {
+                    c.disconnect();
+                    c = null;
+                    found(url, t);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
+    }
+
+    void found(final String url) { found(url, null); }
+
+    void found(final String url, String type) {
         js("onMedia", url);
+        if (type != null) js("onMediaInfo", url, type, -1);
         if (!probed.add(url)) return;
         String low = url.toLowerCase();
         if (low.contains(".m3u8") || low.contains(".mpd")) return;
@@ -422,7 +469,26 @@ public class MainActivity extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             String u = req.getUrl().toString();
-            if (MEDIA.matcher(u).matches()) found(u);
+            if (!u.startsWith("http") || u.contains("googlevideo.com")) return null;
+            // حجب الإعلانات والمتتبّعات
+            if (adBlock && !req.isForMainFrame()) {
+                String host = req.getUrl().getHost();
+                if (AdBlocker.isAd(host)) {
+                    js("onAdBlocked", AdBlocker.BLOCKED.get());
+                    return AdBlocker.blank();
+                }
+            }
+            if (MEDIA.matcher(u).matches()) {
+                found(u);
+            } else if (!req.isForMainFrame() && !SKIP.matcher(u).matches()) {
+                // مشغّل الفيديو يطلب الملف بترويسة Range — نتحقق من نوعه
+                Map<String, String> h = req.getRequestHeaders();
+                if (h != null) {
+                    for (String k : h.keySet()) {
+                        if ("range".equalsIgnoreCase(k)) { check(u); break; }
+                    }
+                }
+            }
             return null;
         }
 
@@ -430,12 +496,20 @@ public class MainActivity extends Activity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             pageUrl = url;
             js("onPage", url, "", true);
+            view.evaluateJavascript(hookJs, null);
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            js("onNav", view.canGoBack(), view.canGoForward());
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            js("onNav", view.canGoBack(), view.canGoForward());
             pageUrl = url;
             js("onPage", url, view.getTitle(), false);
+            view.evaluateJavascript(hookJs, null);
             scan();
             view.postDelayed(MainActivity.this::scan, 4000);
         }
@@ -504,6 +578,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** يُتاح للصفحات: الإبلاغ عن روابط فيديو/بث فقط */
+    class Sniff {
+        @JavascriptInterface
+        public void report(String url, String type) {
+            if (url == null || !url.startsWith("http") || url.length() > 4000) return;
+            if (url.contains("googlevideo.com")) return;
+            String t = type == null ? "" : type.toLowerCase();
+            if (MEDIA.matcher(url).matches()) found(url);
+            else if (t.contains("mpegurl") || t.contains("dash+xml")) found(url, t);
+            else if (t.equals("element")) check(url);
+        }
+    }
+
     // ───────────────────────── الجسر مع واجهة HTML ─────────────────────────
 
     class Bridge {
@@ -515,6 +602,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void home() { runOnUiThread(() -> web.loadUrl(HOME)); }
         @JavascriptInterface public void expand(final boolean on) { runOnUiThread(() -> setExpanded(on)); }
         @JavascriptInterface public void scan() { MainActivity.this.scan(); }
+
+        @JavascriptInterface public boolean adBlockOn() { return adBlock; }
+        @JavascriptInterface public int adBlockCount() { return AdBlocker.BLOCKED.get(); }
+
+        @JavascriptInterface
+        public void setAdBlock(boolean on) {
+            adBlock = on;
+            getSharedPreferences("salim", MODE_PRIVATE).edit().putBoolean("adblock", on).apply();
+            toast(on ? "✅ حجب الإعلانات مُفعّل" : "حجب الإعلانات متوقّف");
+            runOnUiThread(() -> web.reload());
+        }
+
+        @JavascriptInterface public String appVersion() { return VERSION_NAME; }
+        @JavascriptInterface public void checkUpdate(final boolean manual) { Updater.check(MainActivity.this, manual); }
+        @JavascriptInterface public void installUpdate(final String url) { Updater.download(MainActivity.this, url); }
 
         @JavascriptInterface
         public void download(final String url, final String name) {
