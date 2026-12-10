@@ -10,15 +10,28 @@ android {
         applicationId 'com.salimbouzenad.videobrowser'
         minSdk 21
         targetSdk 34
-        versionCode 4
-        versionName '1.3'
+        versionCode 1
+        versionName '2.0'
+    }
+
+    // مفتاح توقيع ثابت داخل المشروع:
+    // كل بناء يُوقَّع بالمفتاح نفسه، فتُثبَّت التحديثات فوق القديم دون حذف.
+    signingConfigs {
+        fixed {
+            storeFile file("salim.keystore")
+            storePassword "salim2026"
+            keyAlias "salim"
+            keyPassword "salim2026"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.fixed
+        }
         release {
             minifyEnabled false
-            // يوقَّع بمفتاح التطوير ليصبح قابلاً للتثبيت مباشرة
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.fixed
         }
     }
 

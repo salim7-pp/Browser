@@ -27,17 +27,19 @@ public final class Updater {
 
     // مستودع البناء على GitHub
     static final String REPO = "salim7-pp/Browser";
-    static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
+    // رقم النسخة الحالي في المستودع — نتحكّم فيه نحن، لا يعتمد على أرقام GH Builder
+    static final String VERSION_URL = "https://raw.githubusercontent.com/" + REPO + "/main/version.txt";
+    // ملف APK لآخر إصدار منشور (موقَّع دائماً بالمفتاح نفسه)
+    static final String APK_URL = "https://github.com/" + REPO + "/releases/latest/download/SalimBrowser.apk";
 
     private Updater() {}
 
-    /** استخراج رقم البناء من الوسم build-N */
-    static int tagNumber(String tag) {
-        if (tag == null) return -1;
+    static int parseInt(String s) {
+        if (s == null) return -1;
         StringBuilder d = new StringBuilder();
-        for (int i = 0; i < tag.length(); i++) {
-            char c = tag.charAt(i);
-            if (c >= '0' && c <= '9') d.append(c);
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch >= '0' && ch <= '9') d.append(ch);
         }
         try { return d.length() > 0 ? Integer.parseInt(d.toString()) : -1; } catch (Exception e) { return -1; }
     }
@@ -46,27 +48,24 @@ public final class Updater {
         new Thread(() -> {
             HttpURLConnection c = null;
             try {
-                // نقرأ تحويلة صفحة آخر إصدار: /releases/latest ← /releases/tag/build-N
-                // لا تمرّ عبر واجهة API المحدودة، فلا تُحجب على شبكات الهاتف.
-                c = (HttpURLConnection) new URL("https://github.com/" + REPO + "/releases/latest").openConnection();
-                c.setInstanceFollowRedirects(false);
+                // نقرأ رقم النسخة من ملف نصّي في المستودع مباشرة (raw) — لا حدود طلبات.
+                c = (HttpURLConnection) new URL(VERSION_URL + "?t=" + System.currentTimeMillis()).openConnection();
                 c.setRequestProperty("User-Agent", "SalimBrowser");
+                c.setRequestProperty("Cache-Control", "no-cache");
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(20000);
-                c.getResponseCode();
-                String loc = c.getHeaderField("Location");
-                if (loc == null || !loc.contains("/tag/")) {
-                    if (manual) act.js("onUpdate", false, "", "", "تعذّر معرفة آخر إصدار");
+                if (c.getResponseCode() != 200) {
+                    if (manual) act.js("onUpdate", false, "", "", "تعذّر الوصول إلى الخادم");
                     return;
                 }
-                String tag = loc.substring(loc.lastIndexOf('/') + 1);   // build-N
-                int latest = tagNumber(tag);
-                String apk = "https://github.com/" + REPO + "/releases/latest/download/SalimBrowser.apk";
+                String body;
+                try (InputStream in = c.getInputStream()) { body = new String(MainActivity.readAll(in), "UTF-8"); }
+                int latest = parseInt(body);
 
-                if (latest > MainActivity.VERSION_CODE) {
-                    act.js("onUpdate", true, "الإصدار 1." + latest, apk, "");
+                if (latest > MainActivity.APP_BUILD && latest > 0) {
+                    act.js("onUpdate", true, "نسخة جديدة (" + latest + ")", APK_URL, "");
                 } else if (manual) {
-                    act.js("onUpdate", false, "", "", "أنت تستعمل آخر إصدار ✅ (" + MainActivity.VERSION_NAME + ")");
+                    act.js("onUpdate", false, "", "", "أنت تستعمل آخر إصدار ✅");
                 }
             } catch (Exception e) {
                 if (manual) act.js("onUpdate", false, "", "", "خطأ في الاتصال: " + e.getMessage());

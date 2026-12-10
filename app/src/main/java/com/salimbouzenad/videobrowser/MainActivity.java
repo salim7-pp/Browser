@@ -67,9 +67,10 @@ public class MainActivity extends Activity {
     ValueCallback<Uri[]> fileCb;
     volatile String pageUrl = "";
     volatile String userAgent = "";
-    String sniffJs = "", hookJs = "";
+    String sniffJs = "", hookJs = "", ytJs = "";
     static String VERSION_NAME = "1.0";
     static int VERSION_CODE = 1;
+    static int APP_BUILD = 0;   // رقم النسخة الداخلي (من version.txt) لفحص التحديثات
     volatile boolean adBlock = true;
     final Set<String> checked = Collections.synchronizedSet(new HashSet<String>());
     int barPx;
@@ -94,6 +95,8 @@ public class MainActivity extends Activity {
         barPx = dp(60);
         sniffJs = readAsset("sniff.js");
         hookJs = readAsset("hook.js");
+        ytJs = readAsset("yt.js");
+        try { APP_BUILD = Integer.parseInt(readAsset("version.txt").trim()); } catch (Exception ignored) {}
         adBlock = getSharedPreferences("salim", MODE_PRIVATE).getBoolean("adblock", true);
         try {
             android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -502,6 +505,7 @@ public class MainActivity extends Activity {
             pageUrl = url;
             js("onPage", url, "", true);
             view.evaluateJavascript(hookJs, null);
+            if (adBlock && url != null && url.contains("youtube.com")) view.evaluateJavascript(ytJs, null);
         }
 
         @Override
@@ -515,6 +519,7 @@ public class MainActivity extends Activity {
             pageUrl = url;
             js("onPage", url, view.getTitle(), false);
             view.evaluateJavascript(hookJs, null);
+            if (adBlock && url != null && url.contains("youtube.com")) view.evaluateJavascript(ytJs, null);
             scan();
             view.postDelayed(MainActivity.this::scan, 4000);
         }
@@ -623,7 +628,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> web.reload());
         }
 
-        @JavascriptInterface public String appVersion() { return VERSION_NAME; }
+        @JavascriptInterface public String appVersion() { return VERSION_NAME + " (" + APP_BUILD + ")"; }
         @JavascriptInterface public void checkUpdate(final boolean manual) { Updater.check(MainActivity.this, manual); }
         @JavascriptInterface public void installUpdate(final String url) { Updater.download(MainActivity.this, url); }
 
