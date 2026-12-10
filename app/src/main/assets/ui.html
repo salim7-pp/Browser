@@ -178,25 +178,38 @@
     if (p >= 100) setTimeout(() => { el.style.width = '0'; }, 400);
   }
 
+  // مفتاح ثابت يتجاهل الرموز المتغيّرة في الرابط، فلا تتكرّر النسخ
+  const STABLE = /^(id|v|vid|video|file|name|f|q|hash)$/i;
+  function canon(url) {
+    try {
+      const u = new URL(url);
+      const keep = [];
+      u.searchParams.forEach((val, k) => { if (STABLE.test(k) && val.length <= 24) keep.push(k + '=' + val); });
+      keep.sort();
+      return (u.host + u.pathname).toLowerCase() + (keep.length ? '?' + keep.join('&') : '');
+    } catch (e) { return (url || '').split('?')[0].toLowerCase(); }
+  }
   function addMedia(url, info) {
     if (!url) return;
-    const old = media.get(url);
+    const key = canon(url);
+    const old = media.get(key);
     if (old) {
       let changed = false;
+      if (old.url !== url) { old.url = url; changed = true; }   // نحتفظ بأحدث رابط صالح
       for (const k in (info || {})) if (old[k] !== info[k]) { old[k] = info[k]; changed = true; }
       if (!changed) return;
     }
     else {
-      media.set(url, Object.assign({ url, type: '', size: -1, title: page.title, t: Date.now() }, info || {}));
+      media.set(key, Object.assign({ url, key, type: '', size: -1, title: page.title, t: Date.now() }, info || {}));
       $('bDl').classList.remove('pulse'); void $('bDl').offsetWidth; $('bDl').classList.add('pulse');
     }
     render();
   }
   function onMedia(url) { addMedia(url, {}); }
   function onMediaInfo(url, type, size) {
-    const m = media.get(url); if (!m) return;
+    const m = media.get(canon(url)); if (!m) return;
     m.type = type || m.type; if (size > 0) m.size = size;
-    if (/text\/html|image\//i.test(m.type)) media.delete(url);
+    if (/text\/html|image\//i.test(m.type)) media.delete(m.key);
     render();
   }
   function onScan(json) {
@@ -311,7 +324,7 @@
       }
       if (k !== 'blob') acts += '<button class="b sec" data-a="copy">📋 نسخ</button><button class="b ghost" data-a="open">↗️ فتح بـ</button>';
       let qual = '';
-      const hs = hlsState[m.url];
+      const hs = hlsState[m.key];
       if (hs) {
         if (hs.loading) qual = '<div class="note">جارٍ قراءة الجودات...</div>';
         else if (hs.err) qual = '<div class="note">تعذّر قراءة البث: ' + esc(hs.err) + '</div>';
@@ -327,12 +340,12 @@
       el.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
         const a = b.dataset.a;
         if (a === 'dl') App.download(m.url, name + '.' + ext(m));
-        else if (a === 'hls') { hlsState[m.url] = { loading: true }; render(); App.hlsInfo(m.url); }
+        else if (a === 'hls') { hlsState[m.key] = { loading: true }; render(); App.hlsInfo(m.url); }
         else if (a === 'copy') App.copy(m.url);
         else if (a === 'open') App.openWith(m.url);
       });
       el.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
-        const v = hlsState[m.url].variants[+b.dataset.q];
+        const v = hlsState[m.key].variants[+b.dataset.q];
         const label = v.res ? ' ' + v.res.split('x').pop() + 'p' : '';
         startHls(v.url, name + label);
       });
@@ -341,15 +354,16 @@
   }
 
   function onHlsInfo(url, variants, err) {
-    const m = media.get(url);
+    const key = canon(url);
+    const m = media.get(key);
     const name = m ? fileName(m, 0) : 'video';
-    if (!variants) { hlsState[url] = { err: err || 'خطأ' }; render(); return; }
+    if (!variants) { hlsState[key] = { err: err || 'خطأ' }; render(); return; }
     if (variants.length <= 1) {
-      hlsState[url] = {};
+      hlsState[key] = {};
       startHls(variants.length ? variants[0].url : url, name);
     } else {
       variants.sort((a, b) => b.bw - a.bw);
-      hlsState[url] = { variants };
+      hlsState[key] = { variants };
     }
     render();
   }
