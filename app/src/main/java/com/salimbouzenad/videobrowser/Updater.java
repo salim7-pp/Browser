@@ -86,7 +86,7 @@ public final class Updater {
             if (out.exists()) out.delete();
 
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
-            r.setTitle("تحديث متصفح سليم");
+            r.setTitle("تحديث Browser");
             r.setMimeType("application/vnd.android.package-archive");
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             r.setDestinationUri(Uri.fromFile(out));
