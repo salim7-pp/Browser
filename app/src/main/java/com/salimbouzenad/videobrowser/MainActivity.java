@@ -462,6 +462,10 @@ public class MainActivity extends Activity {
         customCb = null;
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        // إعادة ضبط التخطيط حتى يملأ المتصفح العرض كاملاً دون إزاحة
+        root.requestLayout();
+        web.requestLayout();
+        web.postDelayed(() -> { web.requestLayout(); web.invalidate(); }, 150);
     }
 
     // ───────────────────────── عملاء WebView ─────────────────────────
@@ -560,9 +564,8 @@ public class MainActivity extends Activity {
             fullHolder.addView(view, lp);
             fullHolder.setVisibility(View.VISIBLE);
             getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                    View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
             // تدوير تلقائي إلى الوضع الأفقي ليملأ الفيديو الشاشة
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         }
