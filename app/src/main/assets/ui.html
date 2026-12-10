@@ -52,6 +52,15 @@
   .qual .b { background: #7c3aed; }
   .bar2 { height: 7px; background: #0f172a; border-radius: 5px; overflow: hidden; margin: 8px 0 4px; }
   .bar2 i { display: block; height: 100%; background: linear-gradient(90deg, #e11d48, #7c3aed); width: 0; transition: width .3s; }
+  .tabsbtn { border: 1.5px solid #64748b; border-radius: 7px; width: 30px; height: 30px; font-size: 13px; font-weight: 700; color: #cbd5e1; }
+  .sheet { position: absolute; top: 58px; bottom: 0; left: 0; right: 0; background: #0f172a; display: none; flex-direction: column; z-index: 20; }
+  .sheet.on { display: flex; }
+  .sheetbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #1e293b; }
+  .sheetbar b { flex: 1; font-size: 15px; }
+  .tabrow { display: flex; align-items: center; gap: 10px; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 11px 12px; margin-bottom: 8px; }
+  .tabrow.cur { border-color: #e11d48; }
+  .tabrow .tt { flex: 1; font-size: 13px; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tabrow .x { width: 30px; height: 30px; border: none; border-radius: 8px; background: #334155; color: #fca5a5; font-size: 15px; }
   .update { display: none; align-items: center; gap: 8px; padding: 8px 12px; background: linear-gradient(135deg, #059669, #0d9488); color: #fff; font-size: 13px; }
   .update.on { display: flex; }
   .update #updateMsg { flex: 1; font-weight: 700; }
@@ -80,8 +89,18 @@
     <button class="ib" id="bHome" title="الرئيسية">⌂</button>
     <input class="addr" id="addr" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ابحث أو اكتب رابطاً">
     <button class="ib" id="bReload" title="تحديث">⟳</button>
+    <button class="ib tabsbtn" id="bTabs" title="النوافذ"><span id="tabN">1</span></button>
     <button class="dlbtn" id="bDl" title="الفيديوهات">⬇<span class="badge" id="badge">0</span></button>
     <div class="prog" id="prog"></div>
+  </div>
+
+  <div class="sheet" id="tabSheet">
+    <div class="sheetbar">
+      <b>النوافذ</b>
+      <button class="b" id="bNewTab">＋ نافذة جديدة</button>
+      <button class="ib" id="bTabsX">✕</button>
+    </div>
+    <div class="list" id="tabList"></div>
   </div>
 
   <div class="update" id="update">
@@ -144,6 +163,28 @@
     render();
   }
   function onAdBlocked(n) { adBlocked = n; if (isOpen() && tab === 'set') render(); }
+
+  // ───── النوافذ (التبويبات) ─────
+  let tabCount = 1, tabCur = 0;
+  function onTabs(n, c) { tabCount = n; tabCur = c; $('tabN').textContent = n; if ($('tabSheet').classList.contains('on')) renderTabs(); }
+  $('bTabs').onclick = () => { $('tabSheet').classList.add('on'); App.expand(true); renderTabs(); };
+  $('bTabsX').onclick = () => { $('tabSheet').classList.remove('on'); App.expand(false); };
+  $('bNewTab').onclick = () => { App.newTab(); $('tabSheet').classList.remove('on'); App.expand(false); };
+  function renderTabs() {
+    let n = 1; try { n = App.tabCount(); tabCur = App.tabCurrent(); } catch (e) {}
+    const list = $('tabList');
+    list.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      let title = 'تبويب'; try { title = App.tabTitle(i) || 'تبويب'; } catch (e) {}
+      const el = document.createElement('div');
+      el.className = 'tabrow' + (i === tabCur ? ' cur' : '');
+      el.innerHTML = '<span class="tt"></span><button class="x">✕</button>';
+      el.querySelector('.tt').textContent = title;
+      el.querySelector('.tt').onclick = () => { App.switchTab(i); $('tabSheet').classList.remove('on'); App.expand(false); };
+      el.querySelector('.x').onclick = (ev) => { ev.stopPropagation(); App.closeTab(i); setTimeout(renderTabs, 100); };
+      list.appendChild(el);
+    }
+  }
 
   function toggle(force) {
     const on = force === undefined ? !isOpen() : force;

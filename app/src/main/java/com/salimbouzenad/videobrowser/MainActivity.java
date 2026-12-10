@@ -60,7 +60,9 @@ public class MainActivity extends Activity {
             "(?i)^[^?#]*\\.(ts|m4s|aac|m4a|mp3|jpg|jpeg|png|gif|webp|svg|ico|js|css|woff2?|ttf|json|html?)([?#].*)?$");
 
     WebView ui, web;
-    FrameLayout root, fullHolder;
+    FrameLayout root, fullHolder, webHolder;
+    final java.util.List<WebView> tabs = new java.util.ArrayList<>();
+    int cur = -1;
     LinearLayout column;
     View customView;
     WebChromeClient.CustomViewCallback customCb;
@@ -120,28 +122,9 @@ public class MainActivity extends Activity {
         ui.loadUrl("file:///android_asset/ui.html");
         column.addView(ui, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barPx));
 
-        // المتصفح
-        web = new WebView(this);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
-        s.setBuiltInZoomControls(true);
-        s.setDisplayZoomControls(false);
-        s.setSupportMultipleWindows(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        userAgent = s.getUserAgentString();
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-        // جسر محدود جداً للصفحات: يستطيع فقط الإبلاغ عن رابط فيديو
-        web.addJavascriptInterface(new Sniff(), "SalimSniff");
-        web.setWebViewClient(new BrowserClient());
-        web.setWebChromeClient(new ChromeClient());
-        web.setDownloadListener((url, ua, cd, mime, len) ->
-                startDownload(url, URLUtil.guessFileName(url, cd, mime), mime));
-        column.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // حاوية التبويبات
+        webHolder = new FrameLayout(this);
+        column.addView(webHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         root.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -162,7 +145,7 @@ public class MainActivity extends Activity {
         }
 
         String start = urlFromIntent(getIntent());
-        web.loadUrl(start != null ? start : HOME);
+        addTab(start != null ? start : HOME);
 
         // فحص التحديثات بصمت عند بدء التشغيل
         web.postDelayed(() -> Updater.check(this, false), 4000);
@@ -198,7 +181,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         for (HlsJob j : jobs.values()) j.cancelled = true;
-        web.destroy();
+        for (WebView w : tabs) w.destroy();
         ui.destroy();
         super.onDestroy();
     }
@@ -212,6 +195,8 @@ public class MainActivity extends Activity {
             js("collapse");
         } else if (web.canGoBack()) {
             web.goBack();
+        } else if (tabs.size() > 1) {
+            closeTab(cur);
         } else {
             super.onBackPressed();
         }
@@ -276,6 +261,65 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return HOME;
         }
+    }
+
+    // ───────────────────────── التبويبات (النوافذ) ─────────────────────────
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    WebView newWeb() {
+        WebView w = new WebView(this);
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setSupportMultipleWindows(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        if (userAgent.isEmpty()) userAgent = s.getUserAgentString();
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
+        w.addJavascriptInterface(new Sniff(), "SalimSniff");
+        w.setWebViewClient(new BrowserClient());
+        w.setWebChromeClient(new ChromeClient());
+        w.setDownloadListener((url, ua, cd, mime, len) ->
+                startDownload(url, URLUtil.guessFileName(url, cd, mime), mime));
+        return w;
+    }
+
+    void addTab(String url) {
+        WebView w = newWeb();
+        tabs.add(w);
+        webHolder.addView(w, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        selectTab(tabs.size() - 1);
+        w.loadUrl(url == null || url.isEmpty() ? HOME : normalize(url));
+    }
+
+    void selectTab(int i) {
+        if (i < 0 || i >= tabs.size()) return;
+        cur = i;
+        web = tabs.get(i);
+        for (int k = 0; k < tabs.size(); k++) {
+            tabs.get(k).setVisibility(k == i ? View.VISIBLE : View.GONE);
+        }
+        pageUrl = web.getUrl() == null ? "" : web.getUrl();
+        probed.clear();
+        checked.clear();
+        js("onPage", pageUrl, web.getTitle() == null ? "" : web.getTitle(), false);
+        js("onNav", web.canGoBack(), web.canGoForward());
+        js("onTabs", tabs.size(), cur);
+        scan();
+    }
+
+    void closeTab(int i) {
+        if (i < 0 || i >= tabs.size()) return;
+        WebView w = tabs.remove(i);
+        webHolder.removeView(w);
+        w.destroy();
+        if (tabs.isEmpty()) { addTab(HOME); return; }
+        selectTab(Math.min(i, tabs.size() - 1));
     }
 
     void setExpanded(boolean on) {
@@ -502,24 +546,27 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
-            pageUrl = url;
-            js("onPage", url, "", true);
             view.evaluateJavascript(hookJs, null);
             if (adBlock && url != null && url.contains("youtube.com")) view.evaluateJavascript(ytJs, null);
+            if (view != web) return;
+            pageUrl = url;
+            js("onPage", url, "", true);
         }
 
         @Override
         public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
-            js("onNav", view.canGoBack(), view.canGoForward());
+            if (view == web) js("onNav", view.canGoBack(), view.canGoForward());
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            view.evaluateJavascript(hookJs, null);
+            if (adBlock && url != null && url.contains("youtube.com")) view.evaluateJavascript(ytJs, null);
+            if (view != web) return;
             js("onNav", view.canGoBack(), view.canGoForward());
             pageUrl = url;
             js("onPage", url, view.getTitle(), false);
-            view.evaluateJavascript(hookJs, null);
-            if (adBlock && url != null && url.contains("youtube.com")) view.evaluateJavascript(ytJs, null);
+            js("onTabs", tabs.size(), cur);
             scan();
             view.postDelayed(MainActivity.this::scan, 4000);
         }
@@ -553,10 +600,10 @@ public class MainActivity extends Activity {
 
     class ChromeClient extends WebChromeClient {
         @Override
-        public void onProgressChanged(WebView view, int p) { js("onProgress", p); }
+        public void onProgressChanged(WebView view, int p) { if (view == web) js("onProgress", p); }
 
         @Override
-        public void onReceivedTitle(WebView view, String title) { js("onTitle", title); }
+        public void onReceivedTitle(WebView view, String title) { if (view == web) js("onTitle", title); }
 
         @Override
         public void onShowCustomView(View view, CustomViewCallback cb) {
@@ -616,6 +663,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void home() { runOnUiThread(() -> web.loadUrl(HOME)); }
         @JavascriptInterface public void expand(final boolean on) { runOnUiThread(() -> setExpanded(on)); }
         @JavascriptInterface public void scan() { MainActivity.this.scan(); }
+
+        @JavascriptInterface public void newTab() { runOnUiThread(() -> addTab(HOME)); }
+        @JavascriptInterface public void switchTab(final int i) { runOnUiThread(() -> selectTab(i)); }
+        @JavascriptInterface public void closeTab(final int i) { runOnUiThread(() -> closeTab(i)); }
+        @JavascriptInterface public int tabCount() { return tabs.size(); }
+        @JavascriptInterface public int tabCurrent() { return cur; }
+        @JavascriptInterface
+        public String tabTitle(int i) {
+            if (i < 0 || i >= tabs.size()) return "";
+            WebView w = tabs.get(i);
+            String t = w.getTitle();
+            if (t == null || t.isEmpty()) t = w.getUrl();
+            return t == null ? "تبويب" : t;
+        }
 
         @JavascriptInterface public boolean adBlockOn() { return adBlock; }
         @JavascriptInterface public int adBlockCount() { return AdBlocker.BLOCKED.get(); }
