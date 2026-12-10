@@ -46,39 +46,30 @@ public final class Updater {
         new Thread(() -> {
             HttpURLConnection c = null;
             try {
-                c = (HttpURLConnection) new URL(API).openConnection();
-                c.setRequestProperty("Accept", "application/vnd.github+json");
+                // نقرأ تحويلة صفحة آخر إصدار: /releases/latest ← /releases/tag/build-N
+                // لا تمرّ عبر واجهة API المحدودة، فلا تُحجب على شبكات الهاتف.
+                c = (HttpURLConnection) new URL("https://github.com/" + REPO + "/releases/latest").openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setRequestProperty("User-Agent", "SalimBrowser");
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(20000);
-                if (c.getResponseCode() != 200) { if (manual) act.js("onUpdate", false, "", "", "تعذّر الوصول إلى الخادم"); return; }
-                String body;
-                try (InputStream in = c.getInputStream()) { body = new String(MainActivity.readAll(in), "UTF-8"); }
-                JSONObject rel = new JSONObject(body);
-                String tag = rel.optString("tag_name", "");
-                String name = rel.optString("name", tag);
-                int latest = tagNumber(tag);
-
-                String apk = "";
-                JSONArray assets = rel.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject a = assets.getJSONObject(i);
-                        if (a.optString("name", "").toLowerCase().endsWith(".apk")) {
-                            apk = a.optString("browser_download_url", "");
-                            break;
-                        }
-                    }
+                c.getResponseCode();
+                String loc = c.getHeaderField("Location");
+                if (loc == null || !loc.contains("/tag/")) {
+                    if (manual) act.js("onUpdate", false, "", "", "تعذّر معرفة آخر إصدار");
+                    return;
                 }
+                String tag = loc.substring(loc.lastIndexOf('/') + 1);   // build-N
+                int latest = tagNumber(tag);
+                String apk = "https://github.com/" + REPO + "/releases/latest/download/SalimBrowser.apk";
 
-                boolean hasNew = latest > MainActivity.VERSION_CODE && !apk.isEmpty();
-                if (hasNew) {
-                    act.js("onUpdate", true, name, apk, "");
+                if (latest > MainActivity.VERSION_CODE) {
+                    act.js("onUpdate", true, "الإصدار 1." + latest, apk, "");
                 } else if (manual) {
-                    act.js("onUpdate", false, "", "", "أنت تستعمل آخر إصدار ✅");
+                    act.js("onUpdate", false, "", "", "أنت تستعمل آخر إصدار ✅ (" + MainActivity.VERSION_NAME + ")");
                 }
             } catch (Exception e) {
-                if (manual) act.js("onUpdate", false, "", "", "خطأ: " + e.getMessage());
+                if (manual) act.js("onUpdate", false, "", "", "خطأ في الاتصال: " + e.getMessage());
             } finally {
                 if (c != null) c.disconnect();
             }
